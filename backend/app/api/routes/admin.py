@@ -8,6 +8,7 @@ from app.models.incident_report import IncidentReport
 from app.models.url_check import UrlCheck
 from app.models.user import User
 from app.schemas.incident_report import IncidentReportResponse
+from app.services.worker_jobs import get_worker_health_summary
 from app.utils.audit import record_audit_event
 
 router = APIRouter(prefix="/admin", tags=["admin"])
@@ -61,3 +62,12 @@ def view_user_record(user_id: str, request: Request, admin: AdminUser, db: Sessi
         "created_at": user.created_at.isoformat(),
         # Deliberately excluded: password_hash, refresh tokens, raw check content.
     }
+
+
+@router.get("/worker/health")
+def worker_health(admin: AdminUser, db: Session = Depends(get_db)):
+    """
+    Admin-only operational health for the background worker and scheduled jobs.
+    Never exposes user PII, tokens, or raw stack traces.
+    """
+    return get_worker_health_summary(db)

@@ -1,12 +1,12 @@
 from fastapi import APIRouter, Depends
 from sqlalchemy.orm import Session
 
+from app.api.routes.alerts import serialize_alert
 from app.core.rbac import CurrentUser
 from app.database import get_db
 from app.models.alert import Alert, AlertSeverity
-from app.models.security_score import SecurityScore
-from app.schemas.alert import AlertResponse, DashboardResponse
-from app.services.security_score import calculate_security_score
+from app.schemas.alert import DashboardResponse
+from app.services.security_score import record_security_score_if_changed
 
 router = APIRouter(prefix="/dashboard", tags=["dashboard"])
 
@@ -21,15 +21,7 @@ def _build_recommendations(breakdown: dict) -> list[str]:
 
 @router.get("", response_model=DashboardResponse)
 def get_dashboard(user: CurrentUser, db: Session = Depends(get_db)):
-    result = calculate_security_score(db, user)
-
-    db.add(
-        SecurityScore(
-            user_id=user.id,
-            score=result.score,
-            breakdown={k: vars(v) for k, v in result.breakdown.items()},
-        )
-    )
+    result = record_security_score_if_changed(db, user, trigger="dashboard")
     db.commit()
 
     alerts_query = db.query(Alert).filter(Alert.user_id == user.id, Alert.is_resolved.is_(False))
@@ -44,19 +36,7 @@ def get_dashboard(user: CurrentUser, db: Session = Depends(get_db)):
         score=result.score,
         score_breakdown={k: vars(v) for k, v in result.breakdown.items()},
         alerts_summary=alerts_summary,
-        recent_alerts=[
-            AlertResponse(
-                id=a.id,
-                severity=a.severity.value,
-                category=a.category.value,
-                title=a.title,
-                message=a.message,
-                is_read=a.is_read,
-                is_resolved=a.is_resolved,
-                created_at=a.created_at.isoformat(),
-            )
-            for a in recent_alerts
-        ],
+        recent_alerts=[serialize_alert(a) for a in recent_alerts],
         recommendations=_build_recommendations(result.breakdown),
         demo_data_notice=None,  # all figures above are live-calculated, never simulated
     )

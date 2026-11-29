@@ -49,6 +49,7 @@ from app.services.oauth_microsoft import (
     MicrosoftOAuthService,
 )
 from app.services.oauth_registry import list_connectable_providers
+from app.services.retention import cleanup_expired_oauth_states
 from app.utils.audit import record_audit_event
 
 logger = logging.getLogger(__name__)
@@ -80,31 +81,6 @@ def _serialize_connected_account(account: ConnectedAccount) -> ConnectedAccountR
         updated_at=account.updated_at.isoformat(),
         last_synced_at=account.last_synced_at.isoformat() if account.last_synced_at else None,
     )
-
-
-def cleanup_expired_oauth_states(db: Session, batch_size: int = EXPIRED_STATE_CLEANUP_BATCH_SIZE) -> int:
-    """
-    Bounded cleanup of expired `OAuthState` rows.
-    Deletes only rows where `expires_at < now`; never touches active states,
-    `ConnectedAccount`, or `OAuthToken` records.
-    """
-    now = datetime.utcnow()
-    expired_ids = [
-        row[0]
-        for row in db.query(OAuthState.id)
-        .filter(OAuthState.expires_at < now)
-        .limit(batch_size)
-        .all()
-    ]
-    if not expired_ids:
-        return 0
-    deleted = (
-        db.query(OAuthState)
-        .filter(OAuthState.id.in_(expired_ids))
-        .delete(synchronize_session=False)
-    )
-    db.commit()
-    return int(deleted or 0)
 
 
 @router.get("/providers", response_model=OAuthProvidersResponse)

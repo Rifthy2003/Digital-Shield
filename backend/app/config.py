@@ -147,9 +147,28 @@ class Settings(BaseSettings):
     AI_PROVIDER_API_KEY: str | None = None  # AI assistant backing provider
     AI_PROVIDER_MODEL: str = "not-configured"
 
-    # --- Data retention (days) ---
+    # --- Data retention (days / hours) ---
     MESSAGE_CHECK_RETENTION_DAYS: int = 30
     URL_CHECK_RETENTION_DAYS: int = 90
+    OAUTH_STATE_CLEANUP_GRACE_SECONDS: int = 300
+    OAUTH_STATE_USED_RETENTION_HOURS: int = 24
+    JOB_HISTORY_RETENTION_DAYS: int = 30
+    JOB_FAILURE_RETENTION_DAYS: int = 90
+
+    # --- Background worker & scheduler ---
+    WORKER_ENABLED: bool = True
+    WORKER_POLL_INTERVAL_SECONDS: int = 15
+    WORKER_HEARTBEAT_INTERVAL_SECONDS: int = 15
+    WORKER_HEARTBEAT_STALE_SECONDS: int = 60
+    WORKER_LEASE_SECONDS: int = 300
+    WORKER_CLEANUP_BATCH_SIZE: int = 500
+    WORKER_JOB_MAX_ATTEMPTS: int = 3
+    WORKER_RETRY_BASE_SECONDS: int = 30
+    WORKER_RETRY_MAX_SECONDS: int = 900
+    WORKER_OAUTH_CLEANUP_INTERVAL_SECONDS: int = 900
+    WORKER_URL_RETENTION_INTERVAL_SECONDS: int = 3600
+    WORKER_MESSAGE_RETENTION_INTERVAL_SECONDS: int = 3600
+    WORKER_HISTORY_CLEANUP_INTERVAL_SECONDS: int = 86400
 
     # --- Encryption key for OAuth tokens at rest ---
     # Must be one or more comma-separated urlsafe base64-encoded 32-byte Fernet keys.

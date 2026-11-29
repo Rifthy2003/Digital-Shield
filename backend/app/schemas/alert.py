@@ -1,4 +1,4 @@
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class AlertResponse(BaseModel):
@@ -7,9 +7,13 @@ class AlertResponse(BaseModel):
     category: str
     title: str
     message: str
+    action_url: str | None = None
+    details: dict = Field(default_factory=dict)
     is_read: bool
     is_resolved: bool
     created_at: str
+    last_seen_at: str | None = None
+    resolved_at: str | None = None
 
     class Config:
         from_attributes = True

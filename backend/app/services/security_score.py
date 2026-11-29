@@ -11,12 +11,17 @@ from datetime import datetime, timedelta
 
 from sqlalchemy.orm import Session
 
+from app.models.alert import AlertCategory, AlertSeverity
 from app.models.breach_check import BreachCheck
 from app.models.message_check import MessageCheck
+from app.models.security_score import SecurityScore
 from app.models.url_check import UrlCheck
 from app.models.user import User
+from app.services.alert_service import create_or_update_alert
 
 MAX_SCORE = 100
+# Minimum point decrease from the previous persisted score required to trigger a SCORE_DROP alert.
+SCORE_DROP_ALERT_THRESHOLD = 10
 
 
 @dataclass
@@ -87,3 +92,61 @@ def calculate_security_score(db: Session, user: User) -> ScoreResult:
 
     total = sum(item.points for item in breakdown.values())
     return ScoreResult(score=min(total, MAX_SCORE), breakdown=breakdown)
+
+
+def record_security_score_if_changed(
+    db: Session,
+    user: User,
+    *,
+    trigger: str | None = None,
+) -> ScoreResult:
+    """
+    Recompute `user`'s Security Score and persist a snapshot ONLY if the score or
+    breakdown changed since the last snapshot. Emits a deduplicated SCORE_DROP
+    alert when the score drops by at least `SCORE_DROP_ALERT_THRESHOLD` points.
+    """
+    result = calculate_security_score(db, user)
+    serialized_breakdown = {k: vars(v) for k, v in result.breakdown.items()}
+
+    latest = (
+        db.query(SecurityScore)
+        .filter(SecurityScore.user_id == user.id)
+        .order_by(SecurityScore.calculated_at.desc())
+        .first()
+    )
+
+    if latest is not None and latest.score == result.score and latest.breakdown == serialized_breakdown:
+        return result
+
+    if latest is not None:
+        drop = latest.score - result.score
+        if drop >= SCORE_DROP_ALERT_THRESHOLD:
+            severity = AlertSeverity.HIGH if drop >= 20 else AlertSeverity.MEDIUM
+            create_or_update_alert(
+                db,
+                user_id=user.id,
+                severity=severity,
+                category=AlertCategory.SCORE_DROP,
+                title="Security score dropped",
+                message=(
+                    f"Your Security Score dropped by {drop} points "
+                    f"(from {latest.score} to {result.score})."
+                ),
+                dedupe_key=f"score_drop:{result.score}",
+                action_url="/dashboard",
+                details={
+                    "previous_score": latest.score,
+                    "current_score": result.score,
+                    "drop": drop,
+                    "trigger": trigger or "security_event",
+                },
+            )
+
+    db.add(
+        SecurityScore(
+            user_id=user.id,
+            score=result.score,
+            breakdown=serialized_breakdown,
+        )
+    )
+    return result

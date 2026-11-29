@@ -53,6 +53,7 @@ from app.services.mfa import (
     replace_recovery_codes,
     verify_totp_code,
 )
+from app.services.security_score import record_security_score_if_changed
 from app.utils.audit import record_audit_event
 from app.utils.device import extract_client_metadata
 
@@ -518,6 +519,7 @@ def verify_mfa_enrollment(
     user.mfa_enabled = True
     user.mfa_last_totp_step = matched_step
     recovery_codes = replace_recovery_codes(db, user.id)
+    record_security_score_if_changed(db, user, trigger="mfa_enabled")
     db.commit()
 
     record_audit_event(db, actor_id=user.id, action="mfa.enabled", resource=user.id, request=request)
@@ -722,6 +724,7 @@ def disable_mfa(
             RefreshToken.user_id == user.id,
         ).update({"revoked": True})
 
+    record_security_score_if_changed(db, user, trigger="mfa_disabled")
     db.commit()
     record_audit_event(
         db,
