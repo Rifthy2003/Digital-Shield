@@ -94,9 +94,12 @@ export interface Alert {
   category: string;
   title: string;
   message: string;
+  action_url?: string | null;
   is_read: boolean;
   is_resolved: boolean;
   created_at: string;
+  last_seen_at?: string | null;
+  resolved_at?: string | null;
 }
 
 export interface DashboardData {
@@ -177,4 +180,33 @@ export interface DisconnectAccountResponse {
   message: string;
   disconnected_account_id: string;
   upstream_revocation_status: string;
+}
+
+export interface MonitoringCapability {
+  hibp_configured: boolean;
+  monitoring_operational: boolean;
+  message: string;
+}
+
+export interface MonitoringSubscription {
+  id: string;
+  masked_email: string;
+  source: string;
+  status: "pending" | "active" | "paused" | "error" | "needs_attention" | string;
+  is_enabled: boolean;
+  consent_given: boolean;
+  consent_at: string;
+  last_checked_at: string | null;
+  last_successful_check_at: string | null;
+  next_check_at: string | null;
+  last_breach_count: number | null;
+  last_error_code: string | null;
+  created_at: string;
+  updated_at: string;
+  capability: MonitoringCapability;
+}
+
+export interface MonitoringSubscriptionListResponse {
+  capability: MonitoringCapability;
+  subscriptions: MonitoringSubscription[];
 }

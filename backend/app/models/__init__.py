@@ -10,3 +10,4 @@ from app.models.oauth import ConnectedAccount, OAuthState, OAuthToken  # noqa: F
 from app.models.organization import Organization, OrganizationMembership, OrganizationRole  # noqa: F401
 from app.models.mfa import MfaRecoveryCode, MfaChallenge  # noqa: F401
 from app.models.worker import ScheduledJob, JobExecution, WorkerHeartbeat  # noqa: F401
+from app.models.monitoring_subscription import MonitoringSubscription  # noqa: F401

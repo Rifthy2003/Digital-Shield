@@ -14,6 +14,7 @@ from sqlalchemy.orm import Session
 from app.models.alert import AlertCategory, AlertSeverity
 from app.models.breach_check import BreachCheck
 from app.models.message_check import MessageCheck
+from app.models.monitoring_subscription import MonitoringStatus, MonitoringSubscription
 from app.models.security_score import SecurityScore
 from app.models.url_check import UrlCheck
 from app.models.user import User
@@ -52,21 +53,38 @@ def calculate_security_score(db: Session, user: User) -> ScoreResult:
     else:
         breakdown["email_verified"] = ScoreBreakdownItem(0, 10, "Email address is not yet verified.")
 
-    # 3. Breach exposure (30 pts; no check yet = partial credit, not a penalty)
+    # 3. Breach exposure (30 pts; single unified factor across one-off checks & continuous monitoring)
     latest_breach = (
         db.query(BreachCheck)
         .filter(BreachCheck.user_id == user.id)
         .order_by(BreachCheck.checked_at.desc())
         .first()
     )
-    if latest_breach is None:
-        breakdown["breach_exposure"] = ScoreBreakdownItem(15, 30, "No breach check has been run yet — run one for a full score.")
-    elif not latest_breach.provider_configured:
-        breakdown["breach_exposure"] = ScoreBreakdownItem(15, 30, "Breach checking isn't configured on this deployment.")
-    elif latest_breach.exposure_found:
-        breakdown["breach_exposure"] = ScoreBreakdownItem(0, 30, f"Email found in {latest_breach.breach_count} known breach(es).")
-    else:
+    active_monitored_subs = (
+        db.query(MonitoringSubscription)
+        .filter(
+            MonitoringSubscription.user_id == user.id,
+            MonitoringSubscription.is_enabled.is_(True),
+            MonitoringSubscription.status != MonitoringStatus.PAUSED.value,
+            MonitoringSubscription.last_successful_check_at.is_not(None),
+        )
+        .all()
+    )
+    monitored_exposed = any((sub.last_breach_count or 0) > 0 for sub in active_monitored_subs)
+    monitored_clean = bool(active_monitored_subs) and not monitored_exposed
+
+    if (latest_breach is not None and latest_breach.provider_configured and latest_breach.exposure_found) or monitored_exposed:
+        breakdown["breach_exposure"] = ScoreBreakdownItem(
+            0,
+            30,
+            "Verified breach exposure detected on a checked or monitored email.",
+        )
+    elif (latest_breach is not None and latest_breach.provider_configured and not latest_breach.exposure_found) or monitored_clean:
         breakdown["breach_exposure"] = ScoreBreakdownItem(30, 30, "No known breach exposure found.")
+    elif latest_breach is not None and not latest_breach.provider_configured:
+        breakdown["breach_exposure"] = ScoreBreakdownItem(15, 30, "Breach checking isn't configured on this deployment.")
+    else:
+        breakdown["breach_exposure"] = ScoreBreakdownItem(15, 30, "No breach check has been run yet — run one for a full score.")
 
     # 4. Recent high-risk findings from URL/message checks (20 pts; absence of bad findings = full credit)
     since = datetime.utcnow() - timedelta(days=30)

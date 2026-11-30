@@ -15,6 +15,8 @@ import type {
   MfaEnrollVerifyResponse,
   MfaRecoveryCodesResponse,
   MfaStatus,
+  MonitoringSubscription,
+  MonitoringSubscriptionListResponse,
   OAuthAuthorizeResponse,
   OAuthProvidersResponse,
   TokenPair,
@@ -119,3 +121,22 @@ export const completeMicrosoftOAuth = (code: string, state: string) =>
 
 export const disconnectConnectedAccount = (accountId: string) =>
   api.delete<DisconnectAccountResponse>(`/oauth/accounts/${accountId}`).then((r) => r.data);
+
+// --- Continuous Breach Monitoring ---
+export const fetchMonitoringSubscriptions = () =>
+  api.get<MonitoringSubscriptionListResponse>("/monitoring/subscriptions").then((r) => r.data);
+
+export const createMonitoringSubscription = (data: { email: string; consent_given: boolean }) =>
+  api.post<MonitoringSubscription>("/monitoring/subscriptions", data).then((r) => r.data);
+
+export const fetchMonitoringSubscription = (subscriptionId: string) =>
+  api.get<MonitoringSubscription>(`/monitoring/subscriptions/${subscriptionId}`).then((r) => r.data);
+
+export const pauseMonitoringSubscription = (subscriptionId: string) =>
+  api.post<MonitoringSubscription>(`/monitoring/subscriptions/${subscriptionId}/pause`).then((r) => r.data);
+
+export const resumeMonitoringSubscription = (subscriptionId: string) =>
+  api.post<MonitoringSubscription>(`/monitoring/subscriptions/${subscriptionId}/resume`).then((r) => r.data);
+
+export const deleteMonitoringSubscription = (subscriptionId: string) =>
+  api.delete<void>(`/monitoring/subscriptions/${subscriptionId}`).then((r) => r.data);

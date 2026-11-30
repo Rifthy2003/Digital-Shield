@@ -3,6 +3,7 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { checkBreach } from "@/api/endpoints";
 import type { BreachCheckResult } from "@/api/types";
 import { Card } from "@/components/Card";
+import { EmailMonitoringPanel } from "@/components/monitoring/EmailMonitoringPanel";
 import {
   checkPwnedPassword,
   type PwnedCheckResult,
@@ -113,6 +114,8 @@ export default function BreachChecker() {
           )}
         </Card>
       )}
+
+      <EmailMonitoringPanel />
 
       <Card className="space-y-4">
         <div>

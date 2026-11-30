@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router-dom";
 
 import { fetchAlerts, markAlertRead, resolveAlert } from "@/api/endpoints";
 import type { Alert } from "@/api/types";
@@ -40,7 +41,20 @@ export default function AlertsPage() {
             </div>
             <p className="font-medium">{a.title}</p>
             <p className="text-sm text-slate-500">{a.message}</p>
-            <p className="mt-1 text-xs text-slate-400">{new Date(a.created_at).toLocaleString()}</p>
+            <p className="mt-1 text-xs text-slate-400">
+              {new Date(a.created_at).toLocaleString()}
+              {a.last_seen_at && a.last_seen_at !== a.created_at
+                ? ` · Last seen ${new Date(a.last_seen_at).toLocaleString()}`
+                : ""}
+            </p>
+            {a.action_url && a.action_url.startsWith("/") && !a.action_url.startsWith("//") && (
+              <Link
+                to={a.action_url}
+                className="mt-2 inline-block text-xs font-medium text-brand-500 hover:underline"
+              >
+                Review details →
+              </Link>
+            )}
           </div>
           <div className="flex shrink-0 flex-col gap-2">
             {!a.is_read && (

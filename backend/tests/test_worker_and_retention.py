@@ -89,6 +89,8 @@ def test_ensure_scheduled_jobs_is_idempotent(db_session):
     jobs = db_session.query(ScheduledJob).order_by(ScheduledJob.job_key.asc()).all()
     keys = [j.job_key for j in jobs]
     assert keys == [
+        "hibp_breach_alert_processing",
+        "hibp_breach_monitoring",
         "job_history_retention",
         "message_check_retention",
         "oauth_state_cleanup",

@@ -40,6 +40,12 @@ export function ScoreBreakdownCard({ breakdown }: ScoreBreakdownCardProps) {
                 />
               </div>
               <p className="text-[11px] text-slate-400">{item.reason}</p>
+              {(key === "breach_exposure" || key === "breach_monitoring") &&
+                item.points < item.max_points && (
+                  <p className="text-[11px] text-amber-300">
+                    Recommended: Change reused passwords on affected accounts and enable MFA.
+                  </p>
+                )}
             </div>
           );
         })}

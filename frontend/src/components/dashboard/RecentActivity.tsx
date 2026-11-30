@@ -37,6 +37,16 @@ export function RecentActivity({ alerts }: RecentActivityProps) {
                   {alert.category.replace(/_/g, " ")} ·{" "}
                   {new Date(alert.created_at).toLocaleString()}
                 </p>
+                {alert.action_url &&
+                  alert.action_url.startsWith("/") &&
+                  !alert.action_url.startsWith("//") && (
+                    <Link
+                      to={alert.action_url}
+                      className="inline-block text-[11px] font-medium text-brand-500 hover:underline"
+                    >
+                      Take action →
+                    </Link>
+                  )}
               </div>
               <div className="shrink-0">
                 <RiskBadge level={alert.severity === "info" ? "info" : alert.severity} />

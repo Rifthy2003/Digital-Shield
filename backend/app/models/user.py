@@ -10,6 +10,7 @@ from app.database import Base
 
 if TYPE_CHECKING:
     from app.models.mfa import MfaChallenge, MfaRecoveryCode
+    from app.models.monitoring_subscription import MonitoringSubscription
     from app.models.oauth import ConnectedAccount, OAuthState
     from app.models.organization import OrganizationMembership
 
@@ -72,6 +73,9 @@ class User(Base):
         back_populates="user", cascade="all, delete-orphan"
     )
     organization_memberships: Mapped[list["OrganizationMembership"]] = relationship(
+        back_populates="user", cascade="all, delete-orphan"
+    )
+    monitoring_subscriptions: Mapped[list["MonitoringSubscription"]] = relationship(
         back_populates="user", cascade="all, delete-orphan"
     )
 

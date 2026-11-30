@@ -13,6 +13,8 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.models.worker import JobExecution, ScheduledJob, WorkerHeartbeat
+from app.services.monitoring_alerts import process_pending_breach_alerts
+from app.services.monitoring_worker import run_hibp_monitoring_batch
 from app.services.retention import (
     cleanup_expired_oauth_states,
     cleanup_job_execution_history,
@@ -68,11 +70,21 @@ def _run_job_history_retention(db: Session) -> int:
     return cleanup_job_execution_history(db)
 
 
+def _run_hibp_breach_monitoring(db: Session) -> int:
+    return run_hibp_monitoring_batch(db)
+
+
+def _run_hibp_breach_alert_processing(db: Session) -> int:
+    return process_pending_breach_alerts(db)
+
+
 JOB_HANDLERS: dict[str, Callable[[Session], int]] = {
     "oauth_state_cleanup": _run_oauth_state_cleanup,
     "url_check_retention": _run_url_check_retention,
     "message_check_retention": _run_message_check_retention,
     "job_history_retention": _run_job_history_retention,
+    "hibp_breach_monitoring": _run_hibp_breach_monitoring,
+    "hibp_breach_alert_processing": _run_hibp_breach_alert_processing,
 }
 
 
@@ -101,6 +113,18 @@ def get_job_definitions() -> list[dict]:
             "job_key": "job_history_retention",
             "description": "Prune old JobExecution history while preserving running and recent failed records.",
             "interval_seconds": settings.WORKER_HISTORY_CLEANUP_INTERVAL_SECONDS,
+            "max_attempts": settings.WORKER_JOB_MAX_ATTEMPTS,
+        },
+        {
+            "job_key": "hibp_breach_monitoring",
+            "description": "Check due email monitoring subscriptions against the HIBP Breach API.",
+            "interval_seconds": settings.HIBP_MONITORING_JOB_INTERVAL_SECONDS,
+            "max_attempts": settings.WORKER_JOB_MAX_ATTEMPTS,
+        },
+        {
+            "job_key": "hibp_breach_alert_processing",
+            "description": "Convert pending breach fingerprints into deduplicated centralized alerts.",
+            "interval_seconds": settings.HIBP_ALERT_PROCESSING_INTERVAL_SECONDS,
             "max_attempts": settings.WORKER_JOB_MAX_ATTEMPTS,
         },
     ]
@@ -220,7 +244,9 @@ def complete_job_success(
         job.attempt_count = 0
         job.last_error = None
         job.last_success_at = current
-        job.next_run_at = current + timedelta(seconds=job.interval_seconds)
+        default_next = current + timedelta(seconds=job.interval_seconds)
+        if job.next_run_at is None or job.next_run_at < default_next:
+            job.next_run_at = default_next
 
     execution = db.get(JobExecution, execution_id)
     if execution is not None:

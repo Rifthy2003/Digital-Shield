@@ -170,6 +170,19 @@ class Settings(BaseSettings):
     WORKER_MESSAGE_RETENTION_INTERVAL_SECONDS: int = 3600
     WORKER_HISTORY_CLEANUP_INTERVAL_SECONDS: int = 86400
 
+    # --- Continuous HIBP breach monitoring (Task 4.3) ---
+    HIBP_REQUEST_TIMEOUT_SECONDS: float = 10.0
+    HIBP_RATE_LIMIT_DELAY_SECONDS: float = 1.6
+    HIBP_MONITORING_JOB_INTERVAL_SECONDS: int = 300
+    HIBP_MONITORING_POLL_INTERVAL_SECONDS: int = 86400
+    HIBP_MONITORING_BATCH_SIZE: int = 25
+    HIBP_MONITORING_LOCK_SECONDS: int = 300
+    HIBP_MONITORING_MAX_RETRIES: int = 5
+    HIBP_MONITORING_RETRY_BASE_SECONDS: int = 300
+    HIBP_MONITORING_RETRY_MAX_SECONDS: int = 21600
+    HIBP_ALERT_PROCESSING_INTERVAL_SECONDS: int = 60
+    HIBP_ALERT_PROCESSING_BATCH_SIZE: int = 50
+
     # --- Encryption key for OAuth tokens at rest ---
     # Must be one or more comma-separated urlsafe base64-encoded 32-byte Fernet keys.
     # For zero-downtime rotation, prepend the new primary key: "<new_key>,<old_key>".

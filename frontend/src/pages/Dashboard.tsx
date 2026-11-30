@@ -4,12 +4,20 @@ import { Link } from "react-router-dom";
 import {
   fetchConnectedAccounts,
   fetchDashboard,
+  fetchMonitoringSubscriptions,
   fetchOAuthProviders,
 } from "@/api/endpoints";
-import type { ConnectedAccount, DashboardData, OAuthProviderInfo } from "@/api/types";
+import type {
+  ConnectedAccount,
+  DashboardData,
+  MonitoringCapability,
+  MonitoringSubscription,
+  OAuthProviderInfo,
+} from "@/api/types";
 import { AccountSecurityCard } from "@/components/dashboard/AccountSecurityCard";
 import { AlertSummaryCards } from "@/components/dashboard/AlertSummaryCards";
 import { ConnectedAccountsCard } from "@/components/dashboard/ConnectedAccountsCard";
+import { MonitoringSummaryCard } from "@/components/dashboard/MonitoringSummaryCard";
 import { RecentActivity } from "@/components/dashboard/RecentActivity";
 import { ScoreBreakdownCard } from "@/components/dashboard/ScoreBreakdownCard";
 import { SecurityRecommendations } from "@/components/dashboard/SecurityRecommendations";
@@ -27,6 +35,11 @@ export default function Dashboard() {
   const [oauthLoading, setOauthLoading] = useState(true);
   const [oauthError, setOauthError] = useState(false);
 
+  const [monitoringSubs, setMonitoringSubs] = useState<MonitoringSubscription[]>([]);
+  const [monitoringCap, setMonitoringCap] = useState<MonitoringCapability | null>(null);
+  const [monitoringLoading, setMonitoringLoading] = useState(true);
+  const [monitoringError, setMonitoringError] = useState(false);
+
   useEffect(() => {
     fetchDashboard()
       .then(setData)
@@ -39,6 +52,14 @@ export default function Dashboard() {
       })
       .catch(() => setOauthError(true))
       .finally(() => setOauthLoading(false));
+
+    fetchMonitoringSubscriptions()
+      .then((res) => {
+        setMonitoringSubs(res.subscriptions);
+        setMonitoringCap(res.capability);
+      })
+      .catch(() => setMonitoringError(true))
+      .finally(() => setMonitoringLoading(false));
   }, []);
 
   if (error) return <p role="alert" className="text-risk-high">{error}</p>;
@@ -103,7 +124,15 @@ export default function Dashboard() {
         />
       </div>
 
-      {/* Row 3: Threat Activity Chart + Recent Activity */}
+      {/* Row 3: Continuous Email Monitoring summary */}
+      <MonitoringSummaryCard
+        subscriptions={monitoringSubs}
+        capability={monitoringCap}
+        loading={monitoringLoading}
+        error={monitoringError}
+      />
+
+      {/* Row 4: Threat Activity Chart + Recent Activity */}
       <div className="grid gap-6 lg:grid-cols-2">
         <ThreatActivityChart
           high={data.alerts_summary.high}
