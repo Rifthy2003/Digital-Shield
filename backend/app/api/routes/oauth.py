@@ -10,7 +10,7 @@ Security guarantees:
 - Multiple Google accounts per Infora user are supported, while one Google
   identity (`sub`) can belong to at most one Infora user.
 """
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 import logging
 
 from fastapi import APIRouter, Body, Depends, HTTPException, Request, status
@@ -49,6 +49,13 @@ from app.services.oauth_microsoft import (
     MicrosoftOAuthService,
 )
 from app.services.oauth_registry import list_connectable_providers
+from app.services.account_health import (
+    ClaimedAccountHealthCheck,
+    _ensure_utc,
+    _evaluate_account_health_external,
+    apply_account_health_outcome,
+    resolve_account_health_alerts,
+)
 from app.services.retention import cleanup_expired_oauth_states
 from app.utils.audit import record_audit_event
 
@@ -68,15 +75,36 @@ def get_microsoft_oauth_service() -> MicrosoftOAuthService:
 
 
 def _serialize_connected_account(account: ConnectedAccount) -> ConnectedAccountResponse:
+    token = account.token
     return ConnectedAccountResponse(
         id=account.id,
         provider=account.provider,
+        platform=getattr(account, "platform", "web") or "web",
         provider_email=account.provider_email,
         provider_email_verified=account.provider_email_verified,
         display_name=account.display_name,
         avatar_url=account.avatar_url,
         scopes=[s for s in account.scopes.split(" ") if s] if account.scopes else [],
         status=account.status,
+        health_status=getattr(account, "health_status", "unknown") or "unknown",
+        last_health_check_at=(
+            account.last_health_check_at.isoformat() if account.last_health_check_at else None
+        ),
+        last_successful_health_check_at=(
+            account.last_successful_health_check_at.isoformat()
+            if account.last_successful_health_check_at
+            else None
+        ),
+        next_health_check_at=(
+            account.next_health_check_at.isoformat() if account.next_health_check_at else None
+        ),
+        last_refresh_status=account.last_refresh_status,
+        last_refreshed_at=(
+            token.last_refreshed_at.isoformat() if token and token.last_refreshed_at else None
+        ),
+        token_expires_at=token.expires_at.isoformat() if token and token.expires_at else None,
+        refresh_token_available=bool(token and token.refresh_token_encrypted),
+        last_error_code=account.last_error_code,
         created_at=account.created_at.isoformat(),
         updated_at=account.updated_at.isoformat(),
         last_synced_at=account.last_synced_at.isoformat() if account.last_synced_at else None,
@@ -150,6 +178,108 @@ def list_connected_accounts(user: CurrentUser, db: Session = Depends(get_db)):
         .all()
     )
     return [_serialize_connected_account(acc) for acc in accounts]
+
+
+@router.get("/accounts/{account_id}/health", response_model=ConnectedAccountResponse)
+def get_connected_account_health(
+    account_id: str,
+    user: CurrentUser,
+    db: Session = Depends(get_db),
+):
+    """Return health metadata for one connected account owned by the authenticated user."""
+    account = (
+        db.query(ConnectedAccount)
+        .filter(
+            ConnectedAccount.id == account_id,
+            ConnectedAccount.user_id == user.id,
+        )
+        .first()
+    )
+    if account is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Connected account not found",
+        )
+    return _serialize_connected_account(account)
+
+
+@router.post("/accounts/{account_id}/health/refresh", response_model=ConnectedAccountResponse)
+@limiter.limit("10/minute")
+def refresh_connected_account_health(
+    request: Request,
+    account_id: str,
+    user: CurrentUser,
+    db: Session = Depends(get_db),
+    google_svc: GoogleOAuthService = Depends(get_google_oauth_service),
+    microsoft_svc: MicrosoftOAuthService = Depends(get_microsoft_oauth_service),
+):
+    """Run an on-demand health verification for one owned connected account."""
+    settings = get_settings()
+    now = datetime.now(timezone.utc)
+    query = db.query(ConnectedAccount).filter(
+        ConnectedAccount.id == account_id,
+        ConnectedAccount.user_id == user.id,
+    )
+    if db.bind is not None and db.bind.dialect.name == "postgresql":
+        query = query.with_for_update()
+
+    account = query.first()
+    if account is None:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Connected account not found",
+        )
+
+    if account.status != "active":
+        db.rollback()
+        return _serialize_connected_account(account)
+
+    locked_until = _ensure_utc(account.health_locked_until)
+    if locked_until is not None and locked_until >= now:
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Account health check is already in progress. Please retry shortly.",
+        )
+
+    account.health_locked_by = f"manual:{user.id}"
+    account.health_locked_until = now + timedelta(seconds=settings.ACCOUNT_HEALTH_LOCK_SECONDS)
+
+    token = account.token
+    item = ClaimedAccountHealthCheck(
+        account_id=account.id,
+        user_id=account.user_id,
+        provider=account.provider,
+        platform=getattr(account, "platform", "web") or "web",
+        has_token=token is not None,
+        access_token_expires_at=_ensure_utc(token.expires_at) if token else None,
+        refresh_token_encrypted=token.refresh_token_encrypted if token else None,
+    )
+    # Commit lease and release DB transaction before any external provider HTTP request
+    db.commit()
+
+    outcome = _evaluate_account_health_external(
+        item,
+        google_service=google_svc,
+        microsoft_service=microsoft_svc,
+    )
+    apply_account_health_outcome(
+        db,
+        account_id=account_id,
+        outcome=outcome,
+        expected_refresh_token_encrypted=item.refresh_token_encrypted,
+    )
+    refreshed = db.get(ConnectedAccount, account_id)
+    record_audit_event(
+        db,
+        actor_id=user.id,
+        action="oauth.health_refreshed",
+        resource=account_id,
+        details={"provider": item.provider, "health_status": outcome.health_status},
+        request=request,
+    )
+    return _serialize_connected_account(refreshed)
 
 
 @router.post("/google/authorize", response_model=OAuthAuthorizeResponse)
@@ -325,15 +455,29 @@ async def google_callback(
         )
 
     try:
+        settings = get_settings()
+        check_now = datetime.now(timezone.utc)
+        next_check = check_now + timedelta(seconds=settings.ACCOUNT_HEALTH_CHECK_INTERVAL_SECONDS)
         if existing is not None:
             account = existing
+            account.platform = payload.platform
             account.provider_email = identity.email
             account.provider_email_verified = identity.email_verified
             account.display_name = identity.display_name
             account.avatar_url = identity.avatar_url
             account.scopes = tokens.scopes
             account.status = "active"
+            account.health_status = "healthy"
+            account.last_health_check_at = check_now
+            account.last_successful_health_check_at = check_now
+            account.next_health_check_at = next_check
+            account.last_refresh_status = "succeeded"
+            account.last_error_code = None
+            account.health_retry_count = 0
+            account.health_locked_by = None
+            account.health_locked_until = None
             account.last_synced_at = sync_time
+            resolve_account_health_alerts(db, user_id=user.id, account_id=account.id, now=check_now)
 
             if account.token is not None:
                 account.token.access_token_encrypted = tokens.access_token_encrypted
@@ -357,6 +501,7 @@ async def google_callback(
             account = ConnectedAccount(
                 user_id=user.id,
                 provider="google",
+                platform=payload.platform,
                 provider_user_id=identity.provider_user_id,
                 provider_email=identity.email,
                 provider_email_verified=identity.email_verified,
@@ -364,6 +509,11 @@ async def google_callback(
                 avatar_url=identity.avatar_url,
                 scopes=tokens.scopes,
                 status="active",
+                health_status="healthy",
+                last_health_check_at=check_now,
+                last_successful_health_check_at=check_now,
+                next_health_check_at=next_check,
+                last_refresh_status="succeeded",
                 last_synced_at=sync_time,
             )
             db.add(account)
@@ -448,6 +598,7 @@ async def disconnect_account(
                 request=request,
             )
 
+    resolve_account_health_alerts(db, user_id=user.id, account_id=account_id)
     db.delete(account)
     db.commit()
 
@@ -648,15 +799,29 @@ async def _complete_provider_callback(
         )
 
     try:
+        settings = get_settings()
+        check_now = datetime.now(timezone.utc)
+        next_check = check_now + timedelta(seconds=settings.ACCOUNT_HEALTH_CHECK_INTERVAL_SECONDS)
         if existing is not None:
             account = existing
+            account.platform = payload.platform
             account.provider_email = identity.email
             account.provider_email_verified = identity.email_verified
             account.display_name = identity.display_name
             account.avatar_url = identity.avatar_url
             account.scopes = tokens.scopes
             account.status = "active"
+            account.health_status = "healthy"
+            account.last_health_check_at = check_now
+            account.last_successful_health_check_at = check_now
+            account.next_health_check_at = next_check
+            account.last_refresh_status = "succeeded"
+            account.last_error_code = None
+            account.health_retry_count = 0
+            account.health_locked_by = None
+            account.health_locked_until = None
             account.last_synced_at = sync_time
+            resolve_account_health_alerts(db, user_id=user.id, account_id=account.id, now=check_now)
             if account.token is not None:
                 account.token.access_token_encrypted = tokens.access_token_encrypted
                 if tokens.refresh_token_encrypted is not None:
@@ -679,6 +844,7 @@ async def _complete_provider_callback(
             account = ConnectedAccount(
                 user_id=user.id,
                 provider=provider,
+                platform=payload.platform,
                 provider_user_id=identity.provider_user_id,
                 provider_email=identity.email,
                 provider_email_verified=identity.email_verified,
@@ -686,6 +852,11 @@ async def _complete_provider_callback(
                 avatar_url=identity.avatar_url,
                 scopes=tokens.scopes,
                 status="active",
+                health_status="healthy",
+                last_health_check_at=check_now,
+                last_successful_health_check_at=check_now,
+                next_health_check_at=next_check,
+                last_refresh_status="succeeded",
                 last_synced_at=sync_time,
             )
             db.add(account)

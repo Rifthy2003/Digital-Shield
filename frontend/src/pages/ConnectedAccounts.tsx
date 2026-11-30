@@ -5,12 +5,18 @@ import {
   disconnectConnectedAccount,
   fetchConnectedAccounts,
   fetchOAuthProviders,
+  refreshConnectedAccountHealth,
   startGoogleOAuth,
   startMicrosoftOAuth,
 } from "@/api/endpoints";
 import type { ConnectedAccount, OAuthProviderInfo } from "@/api/types";
 import { Card } from "@/components/Card";
 import { useAuth } from "@/context/AuthContext";
+import {
+  formatAccountHealthError,
+  formatHealthTimestamp,
+  getAccountHealthInfo,
+} from "@/utils/accountHealth";
 
 type SupportedProviderId = "google" | "microsoft";
 
@@ -57,6 +63,7 @@ export default function ConnectedAccounts({ onRedirect }: ConnectedAccountsProps
   const [accounts, setAccounts] = useState<ConnectedAccount[]>([]);
   const [loading, setLoading] = useState(true);
   const [connectingProvider, setConnectingProvider] = useState<SupportedProviderId | null>(null);
+  const [refreshingId, setRefreshingId] = useState<string | null>(null);
   const [disconnectingId, setDisconnectingId] = useState<string | null>(null);
   const [confirmDisconnect, setConfirmDisconnect] = useState<ConnectedAccount | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -90,6 +97,22 @@ export default function ConnectedAccounts({ onRedirect }: ConnectedAccountsProps
       setError("Unable to load connected accounts. Please try again.");
     } finally {
       setLoading(false);
+    }
+  }
+
+  async function handleRefreshHealth(account: ConnectedAccount) {
+    if (refreshingId !== null) return;
+    setRefreshingId(account.id);
+    setError(null);
+    setSuccessMessage(null);
+    try {
+      const updated = await refreshConnectedAccountHealth(account.id);
+      setAccounts((prev) => prev.map((a) => (a.id === account.id ? updated : a)));
+      setSuccessMessage(`Verified health status for ${updated.provider_email ?? updated.provider}.`);
+    } catch {
+      setError("Could not refresh account health right now. Please try again shortly.");
+    } finally {
+      setRefreshingId(null);
     }
   }
 
@@ -267,47 +290,103 @@ export default function ConnectedAccounts({ onRedirect }: ConnectedAccountsProps
               </div>
             ) : (
               <div className="space-y-3">
-                {providerAccounts.map((account) => (
-                  <div
-                    key={account.id}
-                    className="flex flex-col gap-3 rounded-lg border border-slate-200 p-4 dark:border-slate-800 sm:flex-row sm:items-center sm:justify-between"
-                  >
-                    <div className="space-y-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <span className="font-medium">
-                          {account.display_name ??
-                            account.provider_email ??
-                            `${meta.displayName} Account`}
-                        </span>
-                        <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs font-medium capitalize text-emerald-700 dark:text-emerald-400">
-                          {account.status}
-                        </span>
-                        {account.provider_email_verified && (
-                          <span className="rounded-full bg-brand-500/10 px-2 py-0.5 text-xs font-medium text-brand-600 dark:text-brand-400">
-                            Verified email
+                {providerAccounts.map((account) => {
+                  const healthInfo = getAccountHealthInfo(account.health_status);
+                  const friendlyErr = formatAccountHealthError(account.last_error_code);
+                  return (
+                    <div
+                      key={account.id}
+                      className="flex flex-col gap-3 rounded-lg border border-slate-200 p-4 dark:border-slate-800 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                      <div className="space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="font-medium">
+                            {account.display_name ??
+                              account.provider_email ??
+                              `${meta.displayName} Account`}
                           </span>
+                          <span className="rounded-full bg-emerald-500/10 px-2 py-0.5 text-xs font-medium capitalize text-emerald-700 dark:text-emerald-400">
+                            {account.status}
+                          </span>
+                          {account.provider_email_verified && (
+                            <span className="rounded-full bg-brand-500/10 px-2 py-0.5 text-xs font-medium text-brand-600 dark:text-brand-400">
+                              Verified email
+                            </span>
+                          )}
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-xs font-medium ${healthInfo.badgeClasses}`}
+                          >
+                            {healthInfo.label}
+                          </span>
+                        </div>
+                        {account.provider_email && (
+                          <p className="text-xs text-slate-600 dark:text-slate-300">
+                            <span>{meta.displayName}</span> · <span>{account.provider_email}</span>
+                          </p>
+                        )}
+                        <p className="text-xs text-slate-600 dark:text-slate-300">
+                          {healthInfo.description}
+                        </p>
+                        <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
+                          <span>Connected {new Date(account.created_at).toLocaleDateString()}</span>
+                          <span>
+                            Last check: {formatHealthTimestamp(account.last_health_check_at)}
+                          </span>
+                          <span>
+                            Last successful:{" "}
+                            {formatHealthTimestamp(account.last_successful_health_check_at)}
+                          </span>
+                          <span>Refresh: {account.last_refresh_status ?? "Not needed yet"}</span>
+                          {account.next_health_check_at && (
+                            <span>
+                              Next check: {formatHealthTimestamp(account.next_health_check_at)}
+                            </span>
+                          )}
+                        </div>
+                        {friendlyErr && (
+                          <p className="text-xs text-amber-700 dark:text-amber-300">
+                            {friendlyErr}
+                          </p>
+                        )}
+                        {healthInfo.recommendation && (
+                          <p className="text-xs font-medium text-slate-700 dark:text-slate-200">
+                            Action: {healthInfo.recommendation}
+                          </p>
                         )}
                       </div>
-                      {account.provider_email && (
-                        <p className="text-xs text-slate-600 dark:text-slate-300">
-                          {account.provider_email}
-                        </p>
-                      )}
-                      <p className="text-xs text-slate-500">
-                        Connected {new Date(account.created_at).toLocaleDateString()}
-                      </p>
-                    </div>
 
-                    <button
-                      type="button"
-                      disabled={disconnectingId !== null}
-                      onClick={() => setConfirmDisconnect(account)}
-                      className="self-start rounded-lg border border-risk-high/30 px-3 py-1.5 text-xs font-semibold text-risk-high transition-colors hover:bg-risk-high/10 disabled:opacity-50 sm:self-center"
-                    >
-                      {disconnectingId === account.id ? "Disconnecting…" : "Disconnect"}
-                    </button>
-                  </div>
-                ))}
+                      <div className="flex shrink-0 flex-wrap items-center gap-2 self-start sm:self-center">
+                        <button
+                          type="button"
+                          disabled={refreshingId !== null}
+                          onClick={() => handleRefreshHealth(account)}
+                          className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-semibold text-slate-700 transition-colors hover:bg-slate-100 disabled:opacity-50 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-800"
+                        >
+                          {refreshingId === account.id ? "Refreshing…" : "Refresh health"}
+                        </button>
+                        {(account.health_status === "needs_reauth" ||
+                          account.health_status === "warning") && (
+                          <button
+                            type="button"
+                            disabled={connectingProvider !== null}
+                            onClick={() => handleConnect(providerId)}
+                            className="rounded-lg bg-brand-600 px-3 py-1.5 text-xs font-semibold text-white transition-colors hover:bg-brand-500 disabled:opacity-50"
+                          >
+                            Reconnect
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          disabled={disconnectingId !== null}
+                          onClick={() => setConfirmDisconnect(account)}
+                          className="rounded-lg border border-risk-high/30 px-3 py-1.5 text-xs font-semibold text-risk-high transition-colors hover:bg-risk-high/10 disabled:opacity-50"
+                        >
+                          {disconnectingId === account.id ? "Disconnecting…" : "Disconnect"}
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </Card>

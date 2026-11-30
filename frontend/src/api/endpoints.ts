@@ -122,6 +122,12 @@ export const completeMicrosoftOAuth = (code: string, state: string) =>
 export const disconnectConnectedAccount = (accountId: string) =>
   api.delete<DisconnectAccountResponse>(`/oauth/accounts/${accountId}`).then((r) => r.data);
 
+export const fetchConnectedAccountHealth = (accountId: string) =>
+  api.get<ConnectedAccount>(`/oauth/accounts/${accountId}/health`).then((r) => r.data);
+
+export const refreshConnectedAccountHealth = (accountId: string) =>
+  api.post<ConnectedAccount>(`/oauth/accounts/${accountId}/health/refresh`).then((r) => r.data);
+
 // --- Continuous Breach Monitoring ---
 export const fetchMonitoringSubscriptions = () =>
   api.get<MonitoringSubscriptionListResponse>("/monitoring/subscriptions").then((r) => r.data);

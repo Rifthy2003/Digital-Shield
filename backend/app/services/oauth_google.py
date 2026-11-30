@@ -61,6 +61,19 @@ class GoogleOAuthNotConfiguredError(GoogleOAuthError):
 class GoogleOAuthProviderError(GoogleOAuthError):
     """Raised when Google's OAuth endpoints fail, time out, or return invalid data."""
 
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int | None = None,
+        error_code: str | None = None,
+        retry_after_seconds: int | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.error_code = error_code
+        self.retry_after_seconds = retry_after_seconds
+
 
 class GoogleIdTokenValidationError(GoogleOAuthError):
     """Raised when a Google OIDC id_token fails signature or claims validation."""
@@ -489,13 +502,19 @@ class GoogleOAuthService:
 
         if resp.status_code != 200:
             err_code = _extract_oauth_error_code(resp)
+            retry_after = parse_retry_after_seconds(resp) if resp.status_code in (429, 503) else None
             logger.warning(
                 "Google OAuth %s failed (status=%s, error=%s)",
                 operation,
                 resp.status_code,
                 err_code,
             )
-            raise error_cls(f"Google OAuth {operation} rejected by provider ({err_code}).")
+            raise error_cls(
+                f"Google OAuth {operation} rejected by provider ({err_code}).",
+                status_code=resp.status_code,
+                error_code=err_code,
+                retry_after_seconds=retry_after,
+            )
 
         try:
             payload = resp.json()
@@ -506,6 +525,19 @@ class GoogleOAuthService:
         if not isinstance(payload, dict):
             raise error_cls(f"Google OAuth {operation} returned unexpected payload format.")
         return payload
+
+
+def parse_retry_after_seconds(resp: httpx.Response) -> int | None:
+    raw = resp.headers.get("Retry-After")
+    if not raw:
+        return None
+    try:
+        seconds = int(raw.strip())
+    except ValueError:
+        return None
+    if seconds <= 0:
+        return None
+    return min(seconds, 86400)
 
 
 def _extract_oauth_error_code(resp: httpx.Response) -> str:

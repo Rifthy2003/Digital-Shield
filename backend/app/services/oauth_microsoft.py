@@ -40,6 +40,7 @@ from app.services.oauth_google import (
     EncryptedOAuthTokens,
     generate_pkce_pair,
     hash_oauth_value,
+    parse_retry_after_seconds,
 )
 
 logger = logging.getLogger(__name__)
@@ -74,6 +75,19 @@ class MicrosoftOAuthNotConfiguredError(MicrosoftOAuthError):
 
 class MicrosoftOAuthProviderError(MicrosoftOAuthError):
     """Raised when Microsoft's OAuth or Graph endpoints fail or return invalid data."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        status_code: int | None = None,
+        error_code: str | None = None,
+        retry_after_seconds: int | None = None,
+    ) -> None:
+        super().__init__(message)
+        self.status_code = status_code
+        self.error_code = error_code
+        self.retry_after_seconds = retry_after_seconds
 
 
 class MicrosoftIdTokenValidationError(MicrosoftOAuthError):
@@ -568,8 +582,21 @@ class MicrosoftOAuthService:
                 raise MicrosoftTokenRefreshError("Microsoft token refresh request failed") from exc
 
             if resp.status_code != 200:
-                logger.warning("Microsoft token refresh failed with status %s", resp.status_code)
-                raise MicrosoftTokenRefreshError("Microsoft token refresh failed")
+                err_code = f"http_{resp.status_code}"
+                try:
+                    err_json = resp.json()
+                    if isinstance(err_json, dict) and isinstance(err_json.get("error"), str):
+                        err_code = err_json["error"][:64]
+                except Exception:
+                    pass
+                retry_after = parse_retry_after_seconds(resp) if resp.status_code in (429, 503) else None
+                logger.warning("Microsoft token refresh failed (status=%s, error=%s)", resp.status_code, err_code)
+                raise MicrosoftTokenRefreshError(
+                    f"Microsoft token refresh rejected by provider ({err_code}).",
+                    status_code=resp.status_code,
+                    error_code=err_code,
+                    retry_after_seconds=retry_after,
+                )
 
             try:
                 token_payload = resp.json()

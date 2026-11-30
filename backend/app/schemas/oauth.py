@@ -55,12 +55,22 @@ class OAuthCallbackRequest(BaseModel):
 class ConnectedAccountResponse(BaseModel):
     id: str
     provider: str
+    platform: str = "web"
     provider_email: str | None
     provider_email_verified: bool
     display_name: str | None
     avatar_url: str | None
     scopes: list[str]
     status: str
+    health_status: str = "unknown"
+    last_health_check_at: str | None = None
+    last_successful_health_check_at: str | None = None
+    next_health_check_at: str | None = None
+    last_refresh_status: str | None = None
+    last_refreshed_at: str | None = None
+    token_expires_at: str | None = None
+    refresh_token_available: bool = False
+    last_error_code: str | None = None
     created_at: str
     updated_at: str
     last_synced_at: str | None

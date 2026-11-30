@@ -13,6 +13,7 @@ from sqlalchemy.orm import Session
 
 from app.config import get_settings
 from app.models.worker import JobExecution, ScheduledJob, WorkerHeartbeat
+from app.services.account_health import run_account_health_checks
 from app.services.monitoring_alerts import process_pending_breach_alerts
 from app.services.monitoring_worker import run_hibp_monitoring_batch
 from app.services.retention import (
@@ -78,6 +79,10 @@ def _run_hibp_breach_alert_processing(db: Session) -> int:
     return process_pending_breach_alerts(db)
 
 
+def _run_connected_account_health(db: Session) -> int:
+    return run_account_health_checks(db)
+
+
 JOB_HANDLERS: dict[str, Callable[[Session], int]] = {
     "oauth_state_cleanup": _run_oauth_state_cleanup,
     "url_check_retention": _run_url_check_retention,
@@ -85,6 +90,7 @@ JOB_HANDLERS: dict[str, Callable[[Session], int]] = {
     "job_history_retention": _run_job_history_retention,
     "hibp_breach_monitoring": _run_hibp_breach_monitoring,
     "hibp_breach_alert_processing": _run_hibp_breach_alert_processing,
+    "connected_account_health": _run_connected_account_health,
 }
 
 
@@ -125,6 +131,12 @@ def get_job_definitions() -> list[dict]:
             "job_key": "hibp_breach_alert_processing",
             "description": "Convert pending breach fingerprints into deduplicated centralized alerts.",
             "interval_seconds": settings.HIBP_ALERT_PROCESSING_INTERVAL_SECONDS,
+            "max_attempts": settings.WORKER_JOB_MAX_ATTEMPTS,
+        },
+        {
+            "job_key": "connected_account_health",
+            "description": "Verify connected OAuth account token health and refresh expiring tokens.",
+            "interval_seconds": settings.ACCOUNT_HEALTH_JOB_INTERVAL_SECONDS,
             "max_attempts": settings.WORKER_JOB_MAX_ATTEMPTS,
         },
     ]

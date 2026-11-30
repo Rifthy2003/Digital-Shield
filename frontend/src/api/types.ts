@@ -165,6 +165,15 @@ export interface ConnectedAccount {
   avatar_url: string | null;
   scopes: string[];
   status: string;
+  health_status?: string;
+  last_health_check_at?: string | null;
+  last_successful_health_check_at?: string | null;
+  next_health_check_at?: string | null;
+  last_refresh_status?: string | null;
+  last_refreshed_at?: string | null;
+  token_expires_at?: string | null;
+  refresh_token_available?: boolean;
+  last_error_code?: string | null;
   created_at: string;
   updated_at: string;
   last_synced_at: string | null;

@@ -183,6 +183,16 @@ class Settings(BaseSettings):
     HIBP_ALERT_PROCESSING_INTERVAL_SECONDS: int = 60
     HIBP_ALERT_PROCESSING_BATCH_SIZE: int = 50
 
+    # --- Connected Account Health Monitoring (Task 5.1) ---
+    ACCOUNT_HEALTH_JOB_INTERVAL_SECONDS: int = 300
+    ACCOUNT_HEALTH_CHECK_INTERVAL_SECONDS: int = 21600
+    ACCOUNT_HEALTH_REFRESH_WINDOW_SECONDS: int = 900
+    ACCOUNT_HEALTH_BATCH_SIZE: int = 25
+    ACCOUNT_HEALTH_LOCK_SECONDS: int = 300
+    ACCOUNT_HEALTH_MAX_RETRIES: int = 5
+    ACCOUNT_HEALTH_RETRY_BASE_SECONDS: int = 300
+    ACCOUNT_HEALTH_RETRY_MAX_SECONDS: int = 21600
+
     # --- Encryption key for OAuth tokens at rest ---
     # Must be one or more comma-separated urlsafe base64-encoded 32-byte Fernet keys.
     # For zero-downtime rotation, prepend the new primary key: "<new_key>,<old_key>".
